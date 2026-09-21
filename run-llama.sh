@@ -1,0 +1,306 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Local llama.cpp launcher restricted to models that fit the 8B-14B test class.
+#
+# Examples:
+#   PRESET=omnicoder ./run-llama.sh serve
+#   PRESET=qwen35 ./run-llama.sh test
+#   ./run-llama.sh list
+
+PRESET="${PRESET:-ornith}"
+MODE="${1:-cli}"
+PORT="${PORT:-8080}"
+HF_HOME="${HF_HOME:-/mnt/Models/.cache/huggingface}"
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+LLAMA_CLI="$SCRIPT_DIR/.llama-cuda/bin/llama-cli"
+LLAMA_SERVER="$SCRIPT_DIR/.llama-cuda/bin/llama-server"
+
+if [[ ! -x "$LLAMA_CLI" || ! -x "$LLAMA_SERVER" ]]; then
+    echo "Erro: build CUDA do llama.cpp não encontrada em $SCRIPT_DIR/.llama-cuda/bin." >&2
+    exit 1
+fi
+
+list_presets() {
+    cat <<'LIST'
+Presets disponíveis (somente 8B-14B):
+  ornith             Ornith 1.5 9B (GGUF local do Ollama)
+  omnicoder          Tesslate OmniCoder 9B Q4_K_M
+  qwen35             Qwen3.5 9B Q4_K_M
+  gemma4             Gemma4 12B (GGUF local do Ollama)
+  gemma-superpowers  Gemma4 12B Superpowers v2.7 Q4_K_M
+  granite42          IBM Granite 4.2 8B Q4_K_M
+  ministral3         Ministral 3 14B Instruct 2512 Q4_K_M
+LIST
+}
+
+if [[ "$MODE" == "list" ]]; then
+    list_presets
+    exit 0
+fi
+
+GPU_LAYERS="${GPU_LAYERS:-}"
+CTX_SIZE="${CTX_SIZE:-}"
+SERVER_PARALLEL="${SERVER_PARALLEL:-1}"
+CACHE_TYPE_K="${CACHE_TYPE_K:-q4_0}"
+CACHE_TYPE_V="${CACHE_TYPE_V:-q4_0}"
+THREADS="${THREADS:-}"
+FLASH_ATTN="${FLASH_ATTN:-on}"
+BATCH_SIZE="${BATCH_SIZE:-}"
+UBATCH_SIZE="${UBATCH_SIZE:-}"
+REASONING="${REASONING:-}"
+REASONING_EFFORT="${REASONING_EFFORT:-}"
+REASONING_BUDGET="${REASONING_BUDGET:-3072}"
+REASONING_BUDGET_MESSAGE="${REASONING_BUDGET_MESSAGE:-}"
+
+SOURCE=""
+OLLAMA_MODEL=""
+HF_REPO=""
+MODEL_FILE=""
+MMPROJ_FILE=""
+MODEL_LABEL=""
+USE_MMPROJ=0
+
+case "$PRESET" in
+    ornith)
+        GPU_LAYERS="${GPU_LAYERS:-99}"
+        SOURCE="ollama"
+        OLLAMA_MODEL="ornith-1.5:9b"
+        MODEL_LABEL="Ornith 1.5 9B"
+        CTX_SIZE="${CTX_SIZE:-262144}"
+        BATCH_SIZE="${BATCH_SIZE:-512}"
+        UBATCH_SIZE="${UBATCH_SIZE:-128}"
+        REASONING="${REASONING:-on}"
+        REASONING_EFFORT="${REASONING_EFFORT:-medium}"
+        REASONING_BUDGET_MESSAGE="${REASONING_BUDGET_MESSAGE:-Stop reasoning now and proceed with the final answer or tool call.}"
+        THREADS="${THREADS:-4}"
+        ;;
+    omnicoder)
+        GPU_LAYERS="${GPU_LAYERS:-99}"
+        CTX_SIZE="${CTX_SIZE:-32768}"
+        SOURCE="hf"
+        HF_REPO="Tesslate/OmniCoder-9B-GGUF:Q4_K_M"
+        MODEL_LABEL="OmniCoder 9B Q4_K_M"
+        BATCH_SIZE="${BATCH_SIZE:-512}"
+        UBATCH_SIZE="${UBATCH_SIZE:-128}"
+        THREADS="${THREADS:-4}"
+        ;;
+    qwen35)
+        GPU_LAYERS="${GPU_LAYERS:-99}"
+        CTX_SIZE="${CTX_SIZE:-32768}"
+        SOURC
+Terminal 2
+×
+Terminal 4
+×
+E="hf"
+        HF_REPO="unsloth/Qwen3.5-9B-GGUF:Q4_K_M"
+        MODEL_LABEL="Qwen3.5 9B Q4_K_M"
+        BATCH_SIZE="${BATCH_SIZE:-512}"
+        UBATCH_SIZE="${UBATCH_SIZE:-128}"
+        THREADS="${THREADS:-4}"
+        ;;
+    gemma4)
+        GPU_LAYERS="${GPU_LAYERS:-99}"
+        CTX_SIZE="${CTX_SIZE:-32768}"
+        SOURCE="ollama"
+        OLLAMA_MODEL="gemma4:12b"
+        MODEL_LABEL="Gemma4 12B"
+        BATCH_SIZE="${BATCH_SIZE:-1024}"
+        UBATCH_SIZE="${UBATCH_SIZE:-256}"
+        REASONING="${REASONING:-on}"
+        REASONING_BUDGET_MESSAGE="${REASONING_BUDGET_MESSAGE:-Stop reasoning now and proceed with the final answer or tool call.}"
+        THREADS="${THREADS:-4}"
+        ;;
+    gemma-superpowers)
+        GPU_LAYERS="${GPU_LAYERS:-99}"
+        CTX_SIZE="${CTX_SIZE:-32768}"
+        SOURCE="hf"
+        HF_REPO="CodeMonkey1/gemma-superpowers-gguf:Q4_K_M"
+        MODEL_LABEL="Gemma4 12B Superpowers v2.7 Q4_K_M"
+        BATCH_SIZE="${BATCH_SIZE:-1024}"
+        UBATCH_SIZE="${UBATCH_SIZE:-256}"
+        THREADS="${THREADS:-4}"
+        ;;
+    granite42)
+        GPU_LAYERS="${GPU_LAYERS:-99}"
+        SOURCE="local"
+        MODEL_FILE="/mnt/Models/granite-4.2-8b-Q4_K_M.gguf"
+        MODEL_LABEL="IBM Granite 4.2 8B Q4_K_M"
+        CTX_SIZE="${CTX_SIZE:-131072}"
+        BATCH_SIZE="${BATCH_SIZE:-512}"
+        UBATCH_SIZE="${UBATCH_SIZE:-128}"
+        THREADS="${THREADS:-4}"
+        ;;
+    ministral3)
+        GPU_LAYERS="${GPU_LAYERS:-99}"
+        CTX_SIZE="${CTX_SIZE:-32768}"
+        SOURCE="hf"
+        HF_REPO="mistralai/Ministral-3-14B-Instruct-2512-GGUF:Q4_K_M"
+        MODEL_LABEL="Ministral 3 14B Instruct 2512 Q4_K_M"
+        USE_MMPROJ=1
+        BATCH_SIZE="${BATCH_SIZE:-512}"
+        UBATCH_SIZE="${UBATCH_SIZE:-128}"
+        THREADS="${THREADS:-4}"
+        ;;
+    *)
+        echo "Erro: preset desconhecido '$PRESET'." >&2
+        list_presets >&2
+        exit 2
+        ;;
+esac
+
+if [[ $# -gt 0 ]]; then
+    shift
+fi
+
+MODEL_ARGS=()
+case "$SOURCE" in
+    hf)
+        if [[ "$USE_MMPROJ" == "1" ]]; then
+            MODEL_ARGS=(-hf "$HF_REPO")
+        else
+            MODEL_ARGS=(-hf "$HF_REPO" --no-mmproj)
+        fi
+        ;;
+    ollama)
+        if ! command -v ollama >/dev/null 2>&1; then
+            echo "Erro: ollama é necessário apenas para localizar o GGUF local de '$PRESET'." >&2
+            exit 1
+        fi
+        mapfile -t OLLAMA_FILES < <(
+            ollama show --modelfile "$OLLAMA_MODEL" |
+                awk '$1 == "FROM" && $2 ~ /^\// { print $2 }'
+        )
+        MODEL_FILE="${OLLAMA_FILES[0]:-}"
+        MMPROJ_FILE="${OLLAMA_FILES[1]:-}"
+        if [[ -z "$MODEL_FILE" || ! -r "$MODEL_FILE" ]]; then
+            echo "Erro: GGUF local de '$OLLAMA_MODEL' não encontrado." >&2
+            exit 1
+        fi
+        MODEL_ARGS=(-m "$MODEL_FILE")
+        if [[ -n "$MMPROJ_FILE" ]]; then
+            if [[ ! -r "$MMPROJ_FILE" ]]; then
+                echo "Erro: projetor multimodal de '$OLLAMA_MODEL' não encontrado: $MMPROJ_FILE" >&2
+                exit 1
+            fi
+            MODEL_ARGS+=(--mmproj "$MMPROJ_FILE")
+        fi
+        ;;
+    local)
+        if [[ -z "$MODEL_FILE" || ! -r "$MODEL_FILE" ]]; then
+            echo "Erro: GGUF local de '$PRESET' não encontrado: $MODEL_FILE" >&2
+            exit 1
+        fi
+        MODEL_ARGS=(-m "$MODEL_FILE")
+        ;;
+    *)
+        echo "Erro: fonte de modelo desconhecida '$SOURCE' para '$PRESET'." >&2
+        exit 1
+        ;;
+esac
+
+COMMON_ARGS=(
+    "${MODEL_ARGS[@]}"
+    -c "$CTX_SIZE"
+    -ngl "$GPU_LAYERS"
+    --prio -1
+    --poll 0
+    --cache-type-k "$CACHE_TYPE_K"
+    --cache-type-v "$CACHE_TYPE_V"
+    --device CUDA0
+    --batch-size "$BATCH_SIZE"
+    --ubatch-size "$UBATCH_SIZE"
+    --threads "$THREADS"
+    --flash-attn "$FLASH_ATTN"
+)
+
+if [[ -n "$REASONING" ]]; then
+    COMMON_ARGS+=(--reasoning "$REASONING")
+fi
+if [[ -n "$REASONING_EFFORT" ]]; then
+    COMMON_ARGS+=(--reasoning-effort "$REASONING_EFFORT")
+fi
+if [[ -n "$REASONING_BUDGET" ]]; then
+    COMMON_ARGS+=(--reasoning-budget "$REASONING_BUDGET")
+fi
+if [[ -n "$REASONING_BUDGET_MESSAGE" ]]; then
+    COMMON_ARGS+=(--reasoning-budget-message "$REASONING_BUDGET_MESSAGE")
+fi
+if [[ "$PRESET" == "granite42" ]]; then
+    # On an 11 GB GTX 1080 Ti, keeping all model layers on GPU is faster than
+    # moving layers/FFNs to the i7-4790. Preserve the native 131k context by
+    # keeping the quantized KV cache in system RAM.
+    COMMON_ARGS+=(--no-kv-offload)
+fi
+
+print_config() {
+    echo "Preset       : $PRESET"
+    echo "Model        : $MODEL_LABEL"
+    case "$SOURCE" in
+        hf) echo "HF repo      : $HF_REPO" ;;
+        ollama)
+            echo "Ollama model : $OLLAMA_MODEL"
+            echo "GGUF         : $MODEL_FILE"
+            if [[ -n "$MMPROJ_FILE" ]]; then echo "MMProj       : $MMPROJ_FILE"; fi
+            ;;
+        local) echo "GGUF         : $MODEL_FILE" ;;
+    esac
+    echo "Context      : $CTX_SIZE"
+    echo "GPU layers   : $GPU_LAYERS"
+    echo "KV cache     : $CACHE_TYPE_K/$CACHE_TYPE_V"
+    echo "Batch        : $BATCH_SIZE/$UBATCH_SIZE"
+    echo "Threads      : $THREADS"
+    echo "Flash attn   : $FLASH_ATTN"
+    if [[ -n "$REASONING" ]]; then echo "Reasoning    : $REASONING"; fi
+    if [[ -n "$REASONING_EFFORT" ]]; then echo "Reason effort: $REASONING_EFFORT"; fi
+    if [[ -n "$REASONING_BUDGET" ]]; then echo "Reason budget: $REASONING_BUDGET tokens"; fi
+}
+
+case "$MODE" in
+    cli)
+        print_config
+        exec env HF_HOME="$HF_HOME" "$LLAMA_CLI" "${COMMON_ARGS[@]}" "$@"
+        ;;
+    serve)
+        print_config
+        echo "Port         : $PORT"
+        echo "Parallel     : $SERVER_PARALLEL"
+        exec env HF_HOME="$HF_HOME" "$LLAMA_SERVER" \
+            "${COMMON_ARGS[@]}" \
+            --parallel "$SERVER_PARALLEL" \
+            --port "$PORT" \
+            "$@"
+        ;;
+    test)
+        print_config
+        exec env HF_HOME="$HF_HOME" "$LLAMA_CLI" \
+            "${COMMON_ARGS[@]}" \
+            --simple-io \
+            --single-turn \
+            --no-display-prompt \
+            -n 16 \
+            -p 'Responda somente com: OK' \
+            "$@"
+        ;;
+    download)
+        if [[ "$SOURCE" == "local" ]]; then
+            echo "Preset '$PRESET' já usa GGUF local: $MODEL_FILE"
+            exit 0
+        fi
+        if [[ "$SOURCE" == "ollama" ]]; then
+            echo "Preset '$PRESET' já usa um GGUF local gerenciado pelo Ollama: $OLLAMA_MODEL"
+            exit 0
+        fi
+        echo "Baixando $MODEL_LABEL via llama.cpp para HF_HOME=$HF_HOME"
+        exec env HF_HOME="$HF_HOME" "$LLAMA_CLI" \
+            "${MODEL_ARGS[@]}" -n 0 -c 512 -ngl 0 \
+            --simple-io --single-turn --no-display-prompt -p x
+        ;;
+    *)
+        echo "Uso: PRESET=<nome> $0 [cli|serve|test|download|list] [args do llama.cpp]" >&2
+        list_presets >&2
+        exit 2
+        ;;
+esac
