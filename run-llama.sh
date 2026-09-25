@@ -32,6 +32,7 @@ Presets disponíveis (somente 8B-14B):
   gemma-superpowers  Gemma4 12B Superpowers v2.7 Q4_K_M
   granite42          IBM Granite 4.2 8B Q4_K_M
   ministral3         Ministral 3 14B Instruct 2512 Q4_K_M
+  astra14            ASTRA 14B Thinking v1 Q4_K_M
 LIST
 }
 
@@ -51,8 +52,14 @@ BATCH_SIZE="${BATCH_SIZE:-}"
 UBATCH_SIZE="${UBATCH_SIZE:-}"
 REASONING="${REASONING:-}"
 REASONING_EFFORT="${REASONING_EFFORT:-}"
-REASONING_BUDGET="${REASONING_BUDGET:-3072}"
+REASONING_BUDGET="${REASONING_BUDGET:-}"
 REASONING_BUDGET_MESSAGE="${REASONING_BUDGET_MESSAGE:-}"
+TEMPERATURE="${TEMPERATURE:-}"
+TOP_P="${TOP_P:-}"
+TOP_K="${TOP_K:-}"
+MIN_P="${MIN_P:-}"
+PRESENCE_PENALTY="${PRESENCE_PENALTY:-}"
+REPEAT_PENALTY="${REPEAT_PENALTY:-}"
 
 SOURCE=""
 OLLAMA_MODEL=""
@@ -72,8 +79,15 @@ case "$PRESET" in
         BATCH_SIZE="${BATCH_SIZE:-512}"
         UBATCH_SIZE="${UBATCH_SIZE:-128}"
         REASONING="${REASONING:-on}"
-        REASONING_EFFORT="${REASONING_EFFORT:-medium}"
+        REASONING_EFFORT="${REASONING_EFFORT:-max}"
+        REASONING_BUDGET="${REASONING_BUDGET:-4096}"
         REASONING_BUDGET_MESSAGE="${REASONING_BUDGET_MESSAGE:-Stop reasoning now and proceed with the final answer or tool call.}"
+        TEMPERATURE="${TEMPERATURE:-1.0}"
+        TOP_P="${TOP_P:-0.95}"
+        TOP_K="${TOP_K:-20}"
+        MIN_P="${MIN_P:-0.0}"
+        PRESENCE_PENALTY="${PRESENCE_PENALTY:-1.5}"
+        REPEAT_PENALTY="${REPEAT_PENALTY:-1.0}"
         THREADS="${THREADS:-4}"
         ;;
     omnicoder)
@@ -144,12 +158,36 @@ E="hf"
         UBATCH_SIZE="${UBATCH_SIZE:-128}"
         THREADS="${THREADS:-4}"
         ;;
+    astra14)
+        GPU_LAYERS="${GPU_LAYERS:-99}"
+        CTX_SIZE="${CTX_SIZE:-40960}"
+        SOURCE="hf"
+        HF_REPO="mradermacher/ASTRA-14B-Thinking-v1-GGUF:Q4_K_M"
+        MODEL_LABEL="ASTRA 14B Thinking v1 Q4_K_M"
+        BATCH_SIZE="${BATCH_SIZE:-512}"
+        UBATCH_SIZE="${UBATCH_SIZE:-128}"
+        REASONING="${REASONING:-on}"
+        REASONING_EFFORT="${REASONING_EFFORT:-max}"
+        REASONING_BUDGET="${REASONING_BUDGET:-4096}"
+        REASONING_BUDGET_MESSAGE="${REASONING_BUDGET_MESSAGE:-Stop reasoning now and proceed with the final answer or tool call.}"
+        TEMPERATURE="${TEMPERATURE:-0.6}"
+        TOP_P="${TOP_P:-0.95}"
+        TOP_K="${TOP_K:-20}"
+        MIN_P="${MIN_P:-0.0}"
+        PRESENCE_PENALTY="${PRESENCE_PENALTY:-1.5}"
+        REPEAT_PENALTY="${REPEAT_PENALTY:-1.0}"
+        THREADS="${THREADS:-4}"
+        ;;
     *)
         echo "Erro: preset desconhecido '$PRESET'." >&2
         list_presets >&2
         exit 2
         ;;
 esac
+
+# Preserve the previous default for presets that do not define their own
+# reasoning budget.
+REASONING_BUDGET="${REASONING_BUDGET:-3072}"
 
 if [[ $# -gt 0 ]]; then
     shift
@@ -228,6 +266,24 @@ fi
 if [[ -n "$REASONING_BUDGET_MESSAGE" ]]; then
     COMMON_ARGS+=(--reasoning-budget-message "$REASONING_BUDGET_MESSAGE")
 fi
+if [[ -n "$TEMPERATURE" ]]; then
+    COMMON_ARGS+=(--temp "$TEMPERATURE")
+fi
+if [[ -n "$TOP_P" ]]; then
+    COMMON_ARGS+=(--top-p "$TOP_P")
+fi
+if [[ -n "$TOP_K" ]]; then
+    COMMON_ARGS+=(--top-k "$TOP_K")
+fi
+if [[ -n "$MIN_P" ]]; then
+    COMMON_ARGS+=(--min-p "$MIN_P")
+fi
+if [[ -n "$PRESENCE_PENALTY" ]]; then
+    COMMON_ARGS+=(--presence-penalty "$PRESENCE_PENALTY")
+fi
+if [[ -n "$REPEAT_PENALTY" ]]; then
+    COMMON_ARGS+=(--repeat-penalty "$REPEAT_PENALTY")
+fi
 if [[ "$PRESET" == "granite42" ]]; then
     # On an 11 GB GTX 1080 Ti, keeping all model layers on GPU is faster than
     # moving layers/FFNs to the i7-4790. Preserve the native 131k context by
@@ -256,6 +312,12 @@ print_config() {
     if [[ -n "$REASONING" ]]; then echo "Reasoning    : $REASONING"; fi
     if [[ -n "$REASONING_EFFORT" ]]; then echo "Reason effort: $REASONING_EFFORT"; fi
     if [[ -n "$REASONING_BUDGET" ]]; then echo "Reason budget: $REASONING_BUDGET tokens"; fi
+    if [[ -n "$TEMPERATURE" ]]; then echo "Temperature  : $TEMPERATURE"; fi
+    if [[ -n "$TOP_P" ]]; then echo "Top P        : $TOP_P"; fi
+    if [[ -n "$TOP_K" ]]; then echo "Top K        : $TOP_K"; fi
+    if [[ -n "$MIN_P" ]]; then echo "Min P        : $MIN_P"; fi
+    if [[ -n "$PRESENCE_PENALTY" ]]; then echo "Presence pen.: $PRESENCE_PENALTY"; fi
+    if [[ -n "$REPEAT_PENALTY" ]]; then echo "Repeat pen.  : $REPEAT_PENALTY"; fi
 }
 
 case "$MODE" in
