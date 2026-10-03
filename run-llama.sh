@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Local llama.cpp launcher restricted to models that fit the 8B-14B test class.
+# Local llama.cpp launcher for the local model test matrix.
 #
 # Examples:
 #   PRESET=omnicoder ./run-llama.sh serve
@@ -24,8 +24,10 @@ fi
 
 list_presets() {
     cat <<'LIST'
-Presets disponíveis (somente 8B-14B):
+Presets disponíveis:
   ornith             Ornith 1.5 9B (GGUF local do Ollama)
+  qwen3.8            Qwen3.8 27B Q4_K_M (agent/tool preset)
+  qwen3.8-iq2s       Qwen3.8 27B IQ2_S (full GPU test)
   omnicoder          Tesslate OmniCoder 9B Q4_K_M
   qwen35             Qwen3.5 9B Q4_K_M
   gemma4             Gemma4 12B (GGUF local do Ollama)
@@ -33,6 +35,7 @@ Presets disponíveis (somente 8B-14B):
   granite42          IBM Granite 4.2 8B Q4_K_M
   ministral3         Ministral 3 14B Instruct 2512 Q4_K_M
   astra14            ASTRA 14B Thinking v1 Q4_K_M
+  hermes4            Hermes 4 14B Q4_K_M
 LIST
 }
 
@@ -60,6 +63,8 @@ TOP_K="${TOP_K:-}"
 MIN_P="${MIN_P:-}"
 PRESENCE_PENALTY="${PRESENCE_PENALTY:-}"
 REPEAT_PENALTY="${REPEAT_PENALTY:-}"
+N_CPU_FFN="${N_CPU_FFN:-}"
+THREADS_BATCH="${THREADS_BATCH:-}"
 
 SOURCE=""
 OLLAMA_MODEL=""
@@ -67,7 +72,10 @@ HF_REPO=""
 MODEL_FILE=""
 MMPROJ_FILE=""
 MODEL_LABEL=""
+MODEL_ALIAS=""
 USE_MMPROJ=0
+EXTRA_ARGS=()
+EXTRA_ENV=()
 
 case "$PRESET" in
     ornith)
@@ -89,6 +97,100 @@ case "$PRESET" in
         PRESENCE_PENALTY="${PRESENCE_PENALTY:-1.5}"
         REPEAT_PENALTY="${REPEAT_PENALTY:-1.0}"
         THREADS="${THREADS:-4}"
+        USE_MMPROJ=1
+        ;;
+    qwen3.8)
+        # GTX 1080 Ti 11 GB + i7-4790K/32 GB:
+        # keep the expensive attention/DeltaNet path on CUDA and offload only
+        # enough dense FFNs to make the 17 GB Q4_K_M practical.
+        SOURCE="ollama"
+        OLLAMA_MODEL="qwen3.8:27b-q4_K_M"
+        MODEL_LABEL="Qwen3.8 27B Q4_K_M"
+        MODEL_ALIAS="${MODEL_ALIAS:-qwen3.8-27b}"
+        GPU_LAYERS="${GPU_LAYERS:-auto}"
+        CTX_SIZE="${CTX_SIZE:-32768}"
+        BATCH_SIZE="${BATCH_SIZE:-512}"
+        UBATCH_SIZE="${UBATCH_SIZE:-128}"
+        THREADS="${THREADS:-8}"
+        THREADS_BATCH="${THREADS_BATCH:-8}"
+        N_CPU_FFN="${N_CPU_FFN:-}"
+        REASONING="${REASONING:-on}"
+        REASONING_EFFORT="${REASONING_EFFORT:-medium}"
+        REASONING_BUDGET="${REASONING_BUDGET:--1}"
+        TEMPERATURE="${TEMPERATURE:-1.0}"
+        TOP_P="${TOP_P:-0.95}"
+        TOP_K="${TOP_K:-20}"
+        MIN_P="${MIN_P:-0.0}"
+        PRESENCE_PENALTY="${PRESENCE_PENALTY:-0.0}"
+        REPEAT_PENALTY="${REPEAT_PENALTY:-1.0}"
+        SERVER_PARALLEL=1
+        # Text/tool mode deliberately excludes the 460M vision projector.
+        USE_MMPROJ=0
+        EXTRA_ARGS+=(
+            --verbosity 4
+            --fit on
+            --fit-target 128
+            --split-mode none
+            --cpu-range 0-7
+            --cpu-strict 1
+            --poll 100
+            --cpu-range-batch 0-7
+            --cpu-strict-batch 1
+            --poll-batch 1
+            --chat-template-file "$SCRIPT_DIR/qwen3.8-openai.jinja"
+            --spec-type ngram-mod
+            --reasoning-preserve
+            --context-shift
+            --cache-ram 2048
+            --cache-prompt
+            --cache-reuse 256
+            --cache-idle-slots
+            --jinja
+        )
+        ;;
+    qwen3.8-iq2s)
+        # GTX 1080 Ti 11 GB:
+        # force the whole IQ2_S model onto CUDA for a clean GPU-residency test.
+        # If this does not fit, fail instead of silently moving layers to CPU.
+        SOURCE="ollama"
+        OLLAMA_MODEL="hf.co/bartowski/Qwen3.8-27B-GGUF:IQ2_S"
+        MODEL_LABEL="Qwen3.8 27B IQ2_S"
+        MODEL_ALIAS="${MODEL_ALIAS:-qwen3.8-27b-iq2s}"
+        GPU_LAYERS="${GPU_LAYERS:-all}"
+        CTX_SIZE="${CTX_SIZE:-32768}"
+        BATCH_SIZE="${BATCH_SIZE:-512}"
+        UBATCH_SIZE="${UBATCH_SIZE:-128}"
+        THREADS="${THREADS:-8}"
+        THREADS_BATCH="${THREADS_BATCH:-8}"
+        N_CPU_FFN="${N_CPU_FFN:-}"
+        REASONING="${REASONING:-on}"
+        REASONING_EFFORT="${REASONING_EFFORT:-medium}"
+        REASONING_BUDGET="${REASONING_BUDGET:--1}"
+        TEMPERATURE="${TEMPERATURE:-1.0}"
+        TOP_P="${TOP_P:-0.95}"
+        TOP_K="${TOP_K:-20}"
+        MIN_P="${MIN_P:-0.0}"
+        PRESENCE_PENALTY="${PRESENCE_PENALTY:-0.0}"
+        REPEAT_PENALTY="${REPEAT_PENALTY:-1.0}"
+        SERVER_PARALLEL=1
+        USE_MMPROJ=0
+        EXTRA_ARGS+=(
+            --verbosity 4
+            --fit off
+            --split-mode none
+            --prio 0
+            --cpu-range 0-7
+            --cpu-strict 1
+            --poll 100
+            --cpu-range-batch 0-7
+            --cpu-strict-batch 1
+            --poll-batch 1
+            --chat-template-file "$SCRIPT_DIR/qwen3.8-openai.jinja"
+            --spec-type ngram-mod
+            --reasoning-preserve
+            --cache-prompt
+            --jinja
+        )
         ;;
     omnicoder)
         GPU_LAYERS="${GPU_LAYERS:-99}"
@@ -178,6 +280,23 @@ E="hf"
         REPEAT_PENALTY="${REPEAT_PENALTY:-1.0}"
         THREADS="${THREADS:-4}"
         ;;
+    hermes4)
+        GPU_LAYERS="${GPU_LAYERS:-99}"
+        CTX_SIZE="${CTX_SIZE:-40960}"
+        SOURCE="hf"
+        HF_REPO="bartowski/NousResearch_Hermes-4-14B-GGUF:Q4_K_M"
+        MODEL_LABEL="Hermes 4 14B Q4_K_M"
+        BATCH_SIZE="${BATCH_SIZE:-512}"
+        UBATCH_SIZE="${UBATCH_SIZE:-128}"
+        REASONING="${REASONING:-on}"
+        REASONING_EFFORT="${REASONING_EFFORT:-max}"
+        REASONING_BUDGET="${REASONING_BUDGET:-4096}"
+        REASONING_BUDGET_MESSAGE="${REASONING_BUDGET_MESSAGE:-Stop reasoning now and proceed with the final answer or tool call.}"
+        TEMPERATURE="${TEMPERATURE:-0.6}"
+        TOP_P="${TOP_P:-0.95}"
+        TOP_K="${TOP_K:-20}"
+        THREADS="${THREADS:-4}"
+        ;;
     *)
         echo "Erro: preset desconhecido '$PRESET'." >&2
         list_presets >&2
@@ -218,7 +337,7 @@ case "$SOURCE" in
             exit 1
         fi
         MODEL_ARGS=(-m "$MODEL_FILE")
-        if [[ -n "$MMPROJ_FILE" ]]; then
+        if [[ "$USE_MMPROJ" == "1" && -n "$MMPROJ_FILE" ]]; then
             if [[ ! -r "$MMPROJ_FILE" ]]; then
                 echo "Erro: projetor multimodal de '$OLLAMA_MODEL' não encontrado: $MMPROJ_FILE" >&2
                 exit 1
@@ -254,6 +373,13 @@ COMMON_ARGS=(
     --flash-attn "$FLASH_ATTN"
 )
 
+if [[ -n "$THREADS_BATCH" ]]; then
+    COMMON_ARGS+=(--threads-batch "$THREADS_BATCH")
+fi
+if [[ -n "$N_CPU_FFN" ]]; then
+    COMMON_ARGS+=(--n-cpu-ffn "$N_CPU_FFN")
+fi
+
 if [[ -n "$REASONING" ]]; then
     COMMON_ARGS+=(--reasoning "$REASONING")
 fi
@@ -284,6 +410,7 @@ fi
 if [[ -n "$REPEAT_PENALTY" ]]; then
     COMMON_ARGS+=(--repeat-penalty "$REPEAT_PENALTY")
 fi
+COMMON_ARGS+=("${EXTRA_ARGS[@]}")
 if [[ "$PRESET" == "granite42" ]]; then
     # On an 11 GB GTX 1080 Ti, keeping all model layers on GPU is faster than
     # moving layers/FFNs to the i7-4790. Preserve the native 131k context by
@@ -299,7 +426,7 @@ print_config() {
         ollama)
             echo "Ollama model : $OLLAMA_MODEL"
             echo "GGUF         : $MODEL_FILE"
-            if [[ -n "$MMPROJ_FILE" ]]; then echo "MMProj       : $MMPROJ_FILE"; fi
+            if [[ "$USE_MMPROJ" == "1" && -n "$MMPROJ_FILE" ]]; then echo "MMProj       : $MMPROJ_FILE"; fi
             ;;
         local) echo "GGUF         : $MODEL_FILE" ;;
     esac
@@ -308,6 +435,8 @@ print_config() {
     echo "KV cache     : $CACHE_TYPE_K/$CACHE_TYPE_V"
     echo "Batch        : $BATCH_SIZE/$UBATCH_SIZE"
     echo "Threads      : $THREADS"
+    if [[ -n "$THREADS_BATCH" ]]; then echo "Threads batch: $THREADS_BATCH"; fi
+    if [[ -n "$N_CPU_FFN" ]]; then echo "CPU FFNs     : $N_CPU_FFN"; fi
     echo "Flash attn   : $FLASH_ATTN"
     if [[ -n "$REASONING" ]]; then echo "Reasoning    : $REASONING"; fi
     if [[ -n "$REASONING_EFFORT" ]]; then echo "Reason effort: $REASONING_EFFORT"; fi
@@ -323,21 +452,27 @@ print_config() {
 case "$MODE" in
     cli)
         print_config
-        exec env HF_HOME="$HF_HOME" "$LLAMA_CLI" "${COMMON_ARGS[@]}" "$@"
+        exec env "${EXTRA_ENV[@]}" HF_HOME="$HF_HOME" "$LLAMA_CLI" "${COMMON_ARGS[@]}" "$@"
         ;;
     serve)
         print_config
         echo "Port         : $PORT"
         echo "Parallel     : $SERVER_PARALLEL"
-        exec env HF_HOME="$HF_HOME" "$LLAMA_SERVER" \
-            "${COMMON_ARGS[@]}" \
-            --parallel "$SERVER_PARALLEL" \
-            --port "$PORT" \
-            "$@"
+        SERVER_ARGS=(
+            "${COMMON_ARGS[@]}"
+            --parallel "$SERVER_PARALLEL"
+            --host 127.0.0.1
+            --port "$PORT"
+        )
+        if [[ -n "$MODEL_ALIAS" ]]; then
+            SERVER_ARGS+=(--alias "$MODEL_ALIAS")
+        fi
+        exec env "${EXTRA_ENV[@]}" HF_HOME="$HF_HOME" "$LLAMA_SERVER" \
+            "${SERVER_ARGS[@]}" "$@"
         ;;
     test)
         print_config
-        exec env HF_HOME="$HF_HOME" "$LLAMA_CLI" \
+        exec env "${EXTRA_ENV[@]}" HF_HOME="$HF_HOME" "$LLAMA_CLI" \
             "${COMMON_ARGS[@]}" \
             --simple-io \
             --single-turn \
