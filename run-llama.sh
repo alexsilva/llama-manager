@@ -149,14 +149,13 @@ case "$PRESET" in
         )
         ;;
     qwen3.8-iq2s)
-        # GTX 1080 Ti 11 GB:
-        # force the whole IQ2_S model onto CUDA for a clean GPU-residency test.
-        # If this does not fit, fail instead of silently moving layers to CPU.
+        # GTX 1080 Ti 11 GB: keep the IQ2_S weights on CUDA but offload dense
+        # FFNs and KV cache so 64k context stays practical on 11 GB.
         SOURCE="ollama"
         OLLAMA_MODEL="hf.co/bartowski/Qwen3.8-27B-GGUF:IQ2_S"
         MODEL_LABEL="Qwen3.8 27B IQ2_S"
         MODEL_ALIAS="${MODEL_ALIAS:-qwen3.8-27b-iq2s}"
-        GPU_LAYERS="${GPU_LAYERS:-all}"
+        GPU_LAYERS="${GPU_LAYERS:-auto}"
         CTX_SIZE="${CTX_SIZE:-65536}"
         BATCH_SIZE="${BATCH_SIZE:-512}"
         UBATCH_SIZE="${UBATCH_SIZE:-128}"
@@ -176,7 +175,8 @@ case "$PRESET" in
         USE_MMPROJ=0
         EXTRA_ARGS+=(
             --verbosity 4
-            --fit off
+            --fit on
+            --fit-target 128
             --split-mode none
             --prio 0
             --cpu-range 0-7
@@ -188,7 +188,8 @@ case "$PRESET" in
             --chat-template-file "$SCRIPT_DIR/qwen3.8-openai.jinja"
             --spec-type ngram-mod
             --reasoning-preserve
-            --cache-prompt
+            --context-shift
+            --cache-ram 2048
             --jinja
         )
         ;;
