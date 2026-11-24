@@ -16,6 +16,7 @@ HF_HOME="${HF_HOME:-/mnt/Models/.cache/huggingface}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 LLAMA_CLI="$SCRIPT_DIR/.llama-cuda/bin/llama-cli"
 LLAMA_SERVER="$SCRIPT_DIR/.llama-cuda/bin/llama-server"
+MICROMAMBA="$SCRIPT_DIR/.tools/bin/micromamba"
 
 if [[ ! -x "$LLAMA_CLI" || ! -x "$LLAMA_SERVER" ]]; then
     echo "Erro: build CUDA do llama.cpp não encontrada em $SCRIPT_DIR/.llama-cuda/bin." >&2
@@ -28,6 +29,7 @@ Presets disponíveis:
   ornith             Ornith 1.5 9B (GGUF local do Ollama)
   qwen3.8            Qwen3.8 27B Q4_K_M (agent/tool preset)
   qwen3.8-iq2s       Qwen3.8 27B IQ2_S (full GPU test)
+  inkling2mini       Inkling 2 Mini 26.4B MoE UD-Q2_K_XL (2-bit)
   omnicoder          Tesslate OmniCoder 9B Q4_K_M
   qwen35             Qwen3.5 9B Q4_K_M
   gemma4             Gemma4 12B (GGUF local do Ollama)
@@ -38,6 +40,15 @@ Presets disponíveis:
   hermes4            Hermes 4 14B Q4_K_M
 LIST
 }
+
+if [[ "$MODE" == "update" ]]; then
+    if [[ ! -x "$MICROMAMBA" ]]; then
+        echo "Erro: micromamba não encontrado em $MICROMAMBA." >&2
+        exit 1
+    fi
+    echo "Atualizando llama.cpp (build CUDA 12.9) no ambiente .llama-cuda..."
+    exec "$MICROMAMBA" update -y -p "$SCRIPT_DIR/.llama-cuda" -c conda-forge 'llama.cpp=*=cuda129*'
+fi
 
 if [[ "$MODE" == "list" ]]; then
     list_presets
@@ -54,8 +65,8 @@ FLASH_ATTN="${FLASH_ATTN:-on}"
 BATCH_SIZE="${BATCH_SIZE:-}"
 UBATCH_SIZE="${UBATCH_SIZE:-}"
 REASONING="${REASONING:-}"
-REASONING_EFFORT="${REASONING_EFFORT:-}"
-REASONING_BUDGET="${REASONING_BUDGET:-}"
+REASONING_EFFORT="${REASONING_EFFORT:-xhigh}"
+REASONING_BUDGET="${REASONING_BUDGET:-4096}"
 REASONING_BUDGET_MESSAGE="${REASONING_BUDGET_MESSAGE:-}"
 TEMPERATURE="${TEMPERATURE:-}"
 TOP_P="${TOP_P:-}"
@@ -168,8 +179,8 @@ case "$PRESET" in
         TEMPERATURE="${TEMPERATURE:-1.0}"
         TOP_P="${TOP_P:-0.95}"
         TOP_K="${TOP_K:-20}"
-        MIN_P="${MIN_P:-0.0}"
-        PRESENCE_PENALTY="${PRESENCE_PENALTY:-0.0}"
+        MIN_P="${MIN_P:-0.5}"
+        PRESENCE_PENALTY="${PRESENCE_PENALTY:-1.5}"
         REPEAT_PENALTY="${REPEAT_PENALTY:-1.0}"
         SERVER_PARALLEL=1
         USE_MMPROJ=0
@@ -192,6 +203,25 @@ case "$PRESET" in
             --cache-ram 2048
             --jinja
         )
+        ;;
+    inkling2mini)
+        # 11 GB VRAM profile: Unsloth UD-Q2_K_XL (9.14 GB).
+        # Leave VRAM for KV cache/runtime; CPU RAM can absorb layers if needed.
+        GPU_LAYERS="${GPU_LAYERS:-auto}"
+        CTX_SIZE="${CTX_SIZE:-4096}"
+        SOURCE="hf"
+        HF_REPO="unsloth/Inkling-2-Mini-GGUF:UD-Q2_K_XL"
+        MODEL_LABEL="Inkling 2 Mini 26.4B MoE UD-Q2_K_XL"
+        MODEL_ALIAS="${MODEL_ALIAS:-inkling-2-mini}"
+        BATCH_SIZE="${BATCH_SIZE:-256}"
+        UBATCH_SIZE="${UBATCH_SIZE:-64}"
+        THREADS="${THREADS:-4}"
+        TEMPERATURE="${TEMPERATURE:-1.0}"
+        TOP_P="${TOP_P:-1.0}"
+        TOP_K="${TOP_K:-0}"
+        MIN_P="${MIN_P:-0.0}"
+        USE_MMPROJ=0
+        EXTRA_ARGS+=(--fit on --fit-target 512)
         ;;
     omnicoder)
         GPU_LAYERS="${GPU_LAYERS:-99}"
@@ -497,7 +527,7 @@ case "$MODE" in
             --simple-io --single-turn --no-display-prompt -p x
         ;;
     *)
-        echo "Uso: PRESET=<nome> $0 [cli|serve|test|download|list] [args do llama.cpp]" >&2
+        echo "Uso: PRESET=<nome> $0 [cli|serve|test|download|update|list] [args do llama.cpp]" >&2
         list_presets >&2
         exit 2
         ;;
