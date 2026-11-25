@@ -6,6 +6,7 @@ set -euo pipefail
 # Examples:
 #   PRESET=omnicoder ./run-llama.sh serve
 #   PRESET=qwen35 ./run-llama.sh test
+#   ./run-llama.sh update
 #   ./run-llama.sh list
 
 PRESET="${PRESET:-ornith}"
@@ -14,14 +15,13 @@ PORT="${PORT:-8080}"
 HF_HOME="${HF_HOME:-/mnt/Models/.cache/huggingface}"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-LLAMA_CLI="$SCRIPT_DIR/.llama-cuda/bin/llama-cli"
-LLAMA_SERVER="$SCRIPT_DIR/.llama-cuda/bin/llama-server"
+CUDA_PREFIX="$SCRIPT_DIR/.llama-cuda"
 MICROMAMBA="$SCRIPT_DIR/.tools/bin/micromamba"
-
-if [[ ! -x "$LLAMA_CLI" || ! -x "$LLAMA_SERVER" ]]; then
-    echo "Erro: build CUDA do llama.cpp não encontrada em $SCRIPT_DIR/.llama-cuda/bin." >&2
-    exit 1
-fi
+LLAMA_CPP_SRC="$SCRIPT_DIR/.llama-cpp-src"
+LLAMA_BUILD_DIR="$LLAMA_CPP_SRC/build-inkling"
+LLAMA_BIN_DIR="${LLAMA_BIN_DIR:-$LLAMA_BUILD_DIR/bin}"
+LLAMA_CLI="$LLAMA_BIN_DIR/llama-cli"
+LLAMA_SERVER="$LLAMA_BIN_DIR/llama-server"
 
 list_presets() {
     cat <<'LIST'
@@ -42,12 +42,38 @@ LIST
 }
 
 if [[ "$MODE" == "update" ]]; then
-    if [[ ! -x "$MICROMAMBA" ]]; then
-        echo "Erro: micromamba não encontrado em $MICROMAMBA." >&2
+    if [[ ! -d "$LLAMA_CPP_SRC/.git" || ! -x "$MICROMAMBA" ]]; then
+        echo "Erro: código-fonte do llama.cpp ou Micromamba não encontrado." >&2
         exit 1
     fi
-    echo "Atualizando llama.cpp (build CUDA 12.9) no ambiente .llama-cuda..."
-    exec "$MICROMAMBA" update -y -p "$SCRIPT_DIR/.llama-cuda" -c conda-forge 'llama.cpp=*=cuda129*'
+    CUDA_PACKAGES=(
+        'cuda-nvcc=12.9.86'
+        'cuda-cudart-dev=12.9.79'
+        'libcublas-dev=12.9.2.10'
+    )
+    "$MICROMAMBA" install -y -p "$CUDA_PREFIX" -c conda-forge "${CUDA_PACKAGES[@]}"
+    if [[ ! -f "$CUDA_PREFIX/targets/x86_64-linux/include/nvml.h" ]]; then
+        echo "Erro: nvml.h ausente. Instale o pacote libnvidia-ml-dev." >&2
+        exit 1
+    fi
+    echo "Atualizando llama.cpp oficial e compilando com CUDA 12.9..."
+    if [[ "$(git -C "$LLAMA_CPP_SRC" rev-parse --is-shallow-repository)" == "true" ]]; then
+        git -C "$LLAMA_CPP_SRC" fetch --unshallow origin
+    fi
+    git -C "$LLAMA_CPP_SRC" pull --ff-only
+    CMAKE_ARGS=(
+        -DCMAKE_BUILD_TYPE=Release
+        -DCMAKE_CUDA_COMPILER="$CUDA_PREFIX/bin/nvcc"
+        -DCUDAToolkit_ROOT="$CUDA_PREFIX"
+        -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCHITECTURES:-61}"
+        -DGGML_CUDA=ON
+        -DLLAMA_BUILD_TESTS=OFF
+        -DLLAMA_BUILD_EXAMPLES=OFF
+        -DLLAMA_BUILD_SERVER=ON
+    )
+    cmake -S "$LLAMA_CPP_SRC" -B "$LLAMA_BUILD_DIR" "${CMAKE_ARGS[@]}"
+    BUILD_ARGS=(--config Release --parallel "${BUILD_JOBS:-8}" --target llama-cli llama-server)
+    exec cmake --build "$LLAMA_BUILD_DIR" "${BUILD_ARGS[@]}"
 fi
 
 if [[ "$MODE" == "list" ]]; then
@@ -55,7 +81,14 @@ if [[ "$MODE" == "list" ]]; then
     exit 0
 fi
 
+export LD_LIBRARY_PATH="$LLAMA_BIN_DIR:$CUDA_PREFIX/lib:$CUDA_PREFIX/targets/x86_64-linux/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+if [[ ! -x "$LLAMA_CLI" || ! -x "$LLAMA_SERVER" ]]; then
+    echo "Erro: build CUDA do llama.cpp não encontrada em $LLAMA_BIN_DIR. Execute '$0 update'." >&2
+    exit 1
+fi
+
 GPU_LAYERS="${GPU_LAYERS:-}"
+DEVICE="${DEVICE:-CUDA0}"
 CTX_SIZE="${CTX_SIZE:-}"
 SERVER_PARALLEL="${SERVER_PARALLEL:-1}"
 CACHE_TYPE_K="${CACHE_TYPE_K:-q4_0}"
@@ -75,6 +108,7 @@ MIN_P="${MIN_P:-}"
 PRESENCE_PENALTY="${PRESENCE_PENALTY:-}"
 REPEAT_PENALTY="${REPEAT_PENALTY:-}"
 N_CPU_FFN="${N_CPU_FFN:-}"
+TEST_TOKENS="${TEST_TOKENS:-16}"
 THREADS_BATCH="${THREADS_BATCH:-}"
 
 SOURCE=""
@@ -208,20 +242,27 @@ case "$PRESET" in
         # 11 GB VRAM profile: Unsloth UD-Q2_K_XL (9.14 GB).
         # Leave VRAM for KV cache/runtime; CPU RAM can absorb layers if needed.
         GPU_LAYERS="${GPU_LAYERS:-auto}"
-        CTX_SIZE="${CTX_SIZE:-4096}"
-        SOURCE="hf"
-        HF_REPO="unsloth/Inkling-2-Mini-GGUF:UD-Q2_K_XL"
+        CTX_SIZE="${CTX_SIZE:-65536}"
+        # Official llama.cpp must use Mainline_Support, not the root Unsloth layout.
+        SOURCE="local"
+        MODEL_FILE="${MODEL_FILE:-$HF_HOME/inkling2mini-mainline/Inkling-2-Mini-UD-Q2_K_XL.gguf}"
         MODEL_LABEL="Inkling 2 Mini 26.4B MoE UD-Q2_K_XL"
         MODEL_ALIAS="${MODEL_ALIAS:-inkling-2-mini}"
         BATCH_SIZE="${BATCH_SIZE:-256}"
         UBATCH_SIZE="${UBATCH_SIZE:-64}"
         THREADS="${THREADS:-4}"
-        TEMPERATURE="${TEMPERATURE:-1.0}"
+        TEST_TOKENS="${TEST_TOKENS:-128}"
+        REASONING="${REASONING:-on}"
+        REASONING_EFFORT="${REASONING_EFFORT:-medium}"
+        REASONING_BUDGET="${REASONING_BUDGET:-8192}"
+        TEMPERATURE="${TEMPERATURE:-0.9}"
+        PRESENCE_PENALTY="${PRESENCE_PENALTY:-1.5}"
+        REPEAT_PENALTY="${REPEAT_PENALTY:-1.0}"
         TOP_P="${TOP_P:-1.0}"
         TOP_K="${TOP_K:-0}"
         MIN_P="${MIN_P:-0.0}"
         USE_MMPROJ=0
-        EXTRA_ARGS+=(--fit on --fit-target 512)
+        EXTRA_ARGS+=(--jinja --fit on --fit-target 512)
         ;;
     omnicoder)
         GPU_LAYERS="${GPU_LAYERS:-99}"
@@ -272,6 +313,7 @@ E="hf"
         ;;
     granite42)
         GPU_LAYERS="${GPU_LAYERS:-99}"
+        # Official llama.cpp must use Mainline_Support, not the root Unsloth layout.
         SOURCE="local"
         MODEL_FILE="/mnt/Models/granite-4.2-8b-Q4_K_M.gguf"
         MODEL_LABEL="IBM Granite 4.2 8B Q4_K_M"
@@ -377,11 +419,13 @@ case "$SOURCE" in
         fi
         ;;
     local)
-        if [[ -z "$MODEL_FILE" || ! -r "$MODEL_FILE" ]]; then
-            echo "Erro: GGUF local de '$PRESET' não encontrado: $MODEL_FILE" >&2
-            exit 1
+        if [[ "$MODE" != "download" ]]; then
+            if [[ -z "$MODEL_FILE" || ! -r "$MODEL_FILE" ]]; then
+                echo "Erro: GGUF local de '$PRESET' não encontrado: $MODEL_FILE. Execute '$0 download'." >&2
+                exit 1
+            fi
+            MODEL_ARGS=(-m "$MODEL_FILE")
         fi
-        MODEL_ARGS=(-m "$MODEL_FILE")
         ;;
     *)
         echo "Erro: fonte de modelo desconhecida '$SOURCE' para '$PRESET'." >&2
@@ -397,7 +441,7 @@ COMMON_ARGS=(
     --poll 0
     --cache-type-k "$CACHE_TYPE_K"
     --cache-type-v "$CACHE_TYPE_V"
-    --device CUDA0
+    --device "$DEVICE"
     --batch-size "$BATCH_SIZE"
     --ubatch-size "$UBATCH_SIZE"
     --threads "$THREADS"
@@ -508,11 +552,27 @@ case "$MODE" in
             --simple-io \
             --single-turn \
             --no-display-prompt \
-            -n 16 \
+            -n "$TEST_TOKENS" \
             -p 'Responda somente com: OK' \
             "$@"
         ;;
     download)
+        if [[ "$PRESET" == "inkling2mini" ]]; then
+            if ! command -v hf >/dev/null 2>&1; then
+                echo "Erro: instale huggingface_hub para baixar o GGUF Mainline (comando hf)." >&2
+                exit 1
+            fi
+            mkdir -p "$(dirname "$MODEL_FILE")"
+            HF_SNAPSHOT="$(HF_HOME="$HF_HOME" hf download unsloth/Inkling-2-Mini-GGUF --include 'Mainline_Support/Inkling-2-Mini-UD-Q2_K_XL.gguf_file')"
+            HF_MAINLINE_FILE="$HF_SNAPSHOT/Mainline_Support/Inkling-2-Mini-UD-Q2_K_XL.gguf_file"
+            if [[ ! -r "$HF_MAINLINE_FILE" ]]; then
+                echo "Erro: arquivo Mainline não foi baixado: $HF_MAINLINE_FILE" >&2
+                exit 1
+            fi
+            ln -sfn "$HF_MAINLINE_FILE" "$MODEL_FILE"
+            echo "GGUF Mainline configurado: $MODEL_FILE"
+            exit 0
+        fi
         if [[ "$SOURCE" == "local" ]]; then
             echo "Preset '$PRESET' já usa GGUF local: $MODEL_FILE"
             exit 0
