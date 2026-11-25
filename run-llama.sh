@@ -129,7 +129,7 @@ case "$PRESET" in
         GPU_LAYERS="${GPU_LAYERS:-99}"
         SOURCE="ollama"
         OLLAMA_MODEL="ornith-1.5:9b"
-        MODEL_LABEL="Ornith 1.5 9B"
+        MODEL_LABEL="Ornith 1.5 9b"
         CTX_SIZE="${CTX_SIZE:-262144}"
         BATCH_SIZE="${BATCH_SIZE:-512}"
         UBATCH_SIZE="${UBATCH_SIZE:-128}"
@@ -431,6 +431,9 @@ case "$SOURCE" in
                 exit 1
             fi
             MODEL_ARGS=(-m "$MODEL_FILE")
+            if [[ "$USE_MMPROJ" != "1" ]]; then
+                MODEL_ARGS+=(--no-mmproj)
+            fi
         fi
         ;;
     *)
@@ -512,7 +515,7 @@ if [[ "$MODE" == "router-config" ]]; then
         case "$arg" in
             -m|-hf) ((i+=1)); ;;
             --alias|--host|--port|--parallel) ((i+=1)); ;;
-            --no-mmproj) ;;
+            --no-mmproj) printf "mmproj-auto = false\n" ;;
             --*)
                 key="${arg#--}"
                 if [[ "$key" == no-* ]]; then printf '%s = false\n' "${key#no-}"; else
