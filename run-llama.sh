@@ -99,8 +99,8 @@ FLASH_ATTN="${FLASH_ATTN:-on}"
 BATCH_SIZE="${BATCH_SIZE:-}"
 UBATCH_SIZE="${UBATCH_SIZE:-}"
 REASONING="${REASONING:-}"
-REASONING_EFFORT="${REASONING_EFFORT:-xhigh}"
-REASONING_BUDGET="${REASONING_BUDGET:-4096}"
+REASONING_EFFORT="${REASONING_EFFORT:-}"
+REASONING_BUDGET="${REASONING_BUDGET:-}"
 REASONING_BUDGET_MESSAGE="${REASONING_BUDGET_MESSAGE:-}"
 TEMPERATURE="${TEMPERATURE:-}"
 TOP_P="${TOP_P:-}"
@@ -125,6 +125,7 @@ EXTRA_ENV=()
 
 case "$PRESET" in
     ornith)
+        MODEL_ALIAS="${MODEL_ALIAS:-ornith-1.5-9b}"
         GPU_LAYERS="${GPU_LAYERS:-99}"
         SOURCE="ollama"
         OLLAMA_MODEL="ornith-1.5:9b"
@@ -152,7 +153,7 @@ case "$PRESET" in
         SOURCE="ollama"
         OLLAMA_MODEL="qwen3.8:27b-q4_K_M"
         MODEL_LABEL="Qwen3.8 27B Q4_K_M"
-        MODEL_ALIAS="${MODEL_ALIAS:-qwen3.8-27b}"
+        MODEL_ALIAS="${MODEL_ALIAS:-qwen3.8-27b-q4-k-m}"
         GPU_LAYERS="${GPU_LAYERS:-auto}"
         CTX_SIZE="${CTX_SIZE:-32768}"
         BATCH_SIZE="${BATCH_SIZE:-512}"
@@ -200,7 +201,7 @@ case "$PRESET" in
         SOURCE="ollama"
         OLLAMA_MODEL="hf.co/bartowski/Qwen3.8-27B-GGUF:IQ2_S"
         MODEL_LABEL="Qwen3.8 27B IQ2_S"
-        MODEL_ALIAS="${MODEL_ALIAS:-qwen3.8-27b-iq2s}"
+        MODEL_ALIAS="${MODEL_ALIAS:-qwen3.8-27b-iq2-s}"
         GPU_LAYERS="${GPU_LAYERS:-auto}"
         CTX_SIZE="${CTX_SIZE:-65536}"
         BATCH_SIZE="${BATCH_SIZE:-512}"
@@ -248,7 +249,7 @@ case "$PRESET" in
         SOURCE="local"
         MODEL_FILE="${MODEL_FILE:-$HF_HOME/inkling2mini-mainline/Inkling-2-Mini-UD-Q2_K_XL.gguf}"
         MODEL_LABEL="Inkling 2 Mini 26.4B MoE UD-Q2_K_XL"
-        MODEL_ALIAS="${MODEL_ALIAS:-inkling-2-mini}"
+        MODEL_ALIAS="${MODEL_ALIAS:-inkling-2-mini-26.4b-ud-q2-k-xl}"
         BATCH_SIZE="${BATCH_SIZE:-256}"
         UBATCH_SIZE="${UBATCH_SIZE:-64}"
         THREADS="${THREADS:-4}"
@@ -266,6 +267,7 @@ case "$PRESET" in
         EXTRA_ARGS+=(--jinja --fit on --fit-target 512)
         ;;
     omnicoder)
+        MODEL_ALIAS="${MODEL_ALIAS:-omnicoder-9b-q4-k-m}"
         GPU_LAYERS="${GPU_LAYERS:-99}"
         CTX_SIZE="${CTX_SIZE:-32768}"
         SOURCE="hf"
@@ -276,6 +278,7 @@ case "$PRESET" in
         THREADS="${THREADS:-4}"
         ;;
     qwen35)
+        MODEL_ALIAS="${MODEL_ALIAS:-qwen3.5-9b-q4-k-m}"
         GPU_LAYERS="${GPU_LAYERS:-99}"
         CTX_SIZE="${CTX_SIZE:-32768}"
         SOURCE="hf"
@@ -286,6 +289,7 @@ case "$PRESET" in
         THREADS="${THREADS:-4}"
         ;;
     gemma4)
+        MODEL_ALIAS="${MODEL_ALIAS:-gemma4-12b}"
         GPU_LAYERS="${GPU_LAYERS:-99}"
         CTX_SIZE="${CTX_SIZE:-32768}"
         SOURCE="ollama"
@@ -298,6 +302,7 @@ case "$PRESET" in
         THREADS="${THREADS:-4}"
         ;;
     gemma-superpowers)
+        MODEL_ALIAS="${MODEL_ALIAS:-gemma4-12b-superpowers-v2.7-q4-k-m}"
         GPU_LAYERS="${GPU_LAYERS:-99}"
         CTX_SIZE="${CTX_SIZE:-32768}"
         SOURCE="hf"
@@ -308,6 +313,7 @@ case "$PRESET" in
         THREADS="${THREADS:-4}"
         ;;
     granite42)
+        MODEL_ALIAS="${MODEL_ALIAS:-granite-4.2-8b-q4-k-m}"
         GPU_LAYERS="${GPU_LAYERS:-99}"
         # Official llama.cpp must use Mainline_Support, not the root Unsloth layout.
         SOURCE="local"
@@ -319,6 +325,7 @@ case "$PRESET" in
         THREADS="${THREADS:-4}"
         ;;
     ministral3)
+        MODEL_ALIAS="${MODEL_ALIAS:-ministral-3-14b-instruct-2512-q4-k-m}"
         GPU_LAYERS="${GPU_LAYERS:-99}"
         CTX_SIZE="${CTX_SIZE:-32768}"
         SOURCE="hf"
@@ -330,6 +337,7 @@ case "$PRESET" in
         THREADS="${THREADS:-4}"
         ;;
     astra14)
+        MODEL_ALIAS="${MODEL_ALIAS:-astra-14b-thinking-v1-q4-k-m}"
         GPU_LAYERS="${GPU_LAYERS:-99}"
         CTX_SIZE="${CTX_SIZE:-40960}"
         SOURCE="hf"
@@ -350,6 +358,7 @@ case "$PRESET" in
         THREADS="${THREADS:-4}"
         ;;
     hermes4)
+        MODEL_ALIAS="${MODEL_ALIAS:-hermes-4-14b-q4-k-m}"
         GPU_LAYERS="${GPU_LAYERS:-99}"
         CTX_SIZE="${CTX_SIZE:-40960}"
         SOURCE="hf"
@@ -376,6 +385,7 @@ esac
 # Preserve the previous default for presets that do not define their own
 # reasoning budget.
 REASONING_BUDGET="${REASONING_BUDGET:-3072}"
+REASONING_EFFORT="${REASONING_EFFORT:-xhigh}"
 
 if [[ $# -gt 0 ]]; then
     shift
@@ -501,7 +511,8 @@ if [[ "$MODE" == "router-config" ]]; then
         arg="${COMMON_ARGS[$i]}"
         case "$arg" in
             -m|-hf) ((i+=1)); ;;
-            --alias|--host|--port|--parallel|--device) ((i+=1)); ;;
+            --alias|--host|--port|--parallel) ((i+=1)); ;;
+            --no-mmproj) ;;
             --*)
                 key="${arg#--}"
                 if [[ "$key" == no-* ]]; then printf '%s = false\n' "${key#no-}"; else
@@ -511,7 +522,11 @@ if [[ "$MODE" == "router-config" ]]; then
                 fi
                 ;;
             -*)
-                key="${arg#-}"
+                case "$arg" in
+                    -c) key="ctx-size" ;;
+                    -ngl) key="n-gpu-layers" ;;
+                    *) key="${arg#-}" ;;
+                esac
                 if (( i+1 < ${#COMMON_ARGS[@]} )); then printf '%s = %s\n' "$key" "${COMMON_ARGS[$((i+1))]}"; ((i+=1)); fi
                 ;;
         esac
