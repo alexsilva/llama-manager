@@ -276,6 +276,8 @@ case "$PRESET" in
         BATCH_SIZE="${BATCH_SIZE:-512}"
         UBATCH_SIZE="${UBATCH_SIZE:-128}"
         THREADS="${THREADS:-4}"
+        # Use the validated OpenAI-compatible Qwen template; the embedded template rejects late system messages.
+        EXTRA_ARGS+=(--chat-template-file "$SCRIPT_DIR/qwen3.8-openai.jinja" --jinja)
         ;;
     qwen35)
         MODEL_ALIAS="${MODEL_ALIAS:-qwen3.5-9b-q4-k-m}"
@@ -287,6 +289,8 @@ case "$PRESET" in
         BATCH_SIZE="${BATCH_SIZE:-512}"
         UBATCH_SIZE="${UBATCH_SIZE:-128}"
         THREADS="${THREADS:-4}"
+        # Reuse the validated Qwen-compatible template to allow system messages in client history.
+        EXTRA_ARGS+=(--chat-template-file "$SCRIPT_DIR/qwen3.8-openai.jinja" --jinja)
         ;;
     gemma4)
         MODEL_ALIAS="${MODEL_ALIAS:-gemma4-12b}"
