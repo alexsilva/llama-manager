@@ -9,6 +9,7 @@ set -euo pipefail
 #   ./run-llama.sh update
 #   ./run-llama.sh list
 
+PRESET_WAS_SET="${PRESET+x}"
 PRESET="${PRESET:-ornith}"
 MODE="${1:-cli}"
 PORT="${PORT:-8080}"
@@ -277,12 +278,7 @@ case "$PRESET" in
     qwen35)
         GPU_LAYERS="${GPU_LAYERS:-99}"
         CTX_SIZE="${CTX_SIZE:-32768}"
-        SOURC
-Terminal 2
-×
-Terminal 4
-×
-E="hf"
+        SOURCE="hf"
         HF_REPO="unsloth/Qwen3.5-9B-GGUF:Q4_K_M"
         MODEL_LABEL="Qwen3.5 9B Q4_K_M"
         BATCH_SIZE="${BATCH_SIZE:-512}"
@@ -493,6 +489,36 @@ if [[ "$PRESET" == "granite42" ]]; then
     COMMON_ARGS+=(--no-kv-offload)
 fi
 
+# Emit a Router INI model section from the resolved preset arguments.
+if [[ "$MODE" == "router-config" ]]; then
+    SECTION_NAME="${MODEL_ALIAS:-$PRESET}"
+    printf '\n[%s]\n' "$SECTION_NAME"
+    case "$SOURCE" in
+        hf) printf 'hf-repo = %s\n' "$HF_REPO" ;;
+        ollama|local) printf 'model = %s\n' "$MODEL_FILE" ;;
+    esac
+    for ((i=0; i<${#COMMON_ARGS[@]}; i++)); do
+        arg="${COMMON_ARGS[$i]}"
+        case "$arg" in
+            -m|-hf) ((i+=1)); ;;
+            --alias|--host|--port|--parallel|--device) ((i+=1)); ;;
+            --*)
+                key="${arg#--}"
+                if [[ "$key" == no-* ]]; then printf '%s = false\n' "${key#no-}"; else
+                    if (( i+1 < ${#COMMON_ARGS[@]} )) && [[ "${COMMON_ARGS[$((i+1))]}" != --* ]] && ( [[ "${COMMON_ARGS[$((i+1))]}" != -* ]] || [[ "${COMMON_ARGS[$((i+1))]}" =~ ^-[0-9] ]] ); then
+                        printf '%s = %s\n' "$key" "${COMMON_ARGS[$((i+1))]}"; ((i+=1))
+                    else printf '%s = true\n' "$key"; fi
+                fi
+                ;;
+            -*)
+                key="${arg#-}"
+                if (( i+1 < ${#COMMON_ARGS[@]} )); then printf '%s = %s\n' "$key" "${COMMON_ARGS[$((i+1))]}"; ((i+=1)); fi
+                ;;
+        esac
+    done
+    exit 0
+fi
+
 print_config() {
     echo "Preset       : $PRESET"
     echo "Model        : $MODEL_LABEL"
@@ -530,6 +556,15 @@ case "$MODE" in
         exec env "${EXTRA_ENV[@]}" HF_HOME="$HF_HOME" "$LLAMA_CLI" "${COMMON_ARGS[@]}" "$@"
         ;;
     serve)
+        if [[ -z "$PRESET_WAS_SET" ]]; then
+            ROUTER_INI="$SCRIPT_DIR/.router-models.ini"
+            PRESETS=(ornith qwen3.8 qwen3.8-iq2s inkling2mini omnicoder qwen35 gemma4 gemma-superpowers granite42 ministral3 astra14 hermes4)
+            { printf 'version = 1\n[*]\nmodels-max = 1\nmodels-autoload = true\n';
+              for p in "${PRESETS[@]}"; do PRESET="$p" "$0" router-config; done; } > "$ROUTER_INI"
+            echo "Router preset file: $ROUTER_INI"
+            echo "Port         : $PORT"
+            exec env "${EXTRA_ENV[@]}" HF_HOME="$HF_HOME" "$LLAMA_SERVER" --models-preset "$ROUTER_INI" --host 127.0.0.1 --port "$PORT" --models-max 1 --models-autoload "$@"
+        fi
         print_config
         echo "Port         : $PORT"
         echo "Parallel     : $SERVER_PARALLEL"
