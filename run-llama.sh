@@ -108,6 +108,7 @@ TOP_K="${TOP_K:-}"
 MIN_P="${MIN_P:-}"
 PRESENCE_PENALTY="${PRESENCE_PENALTY:-}"
 REPEAT_PENALTY="${REPEAT_PENALTY:-}"
+REPEAT_LAST_N="${REPEAT_LAST_N:-}"
 N_CPU_FFN="${N_CPU_FFN:-}"
 TEST_TOKENS="${TEST_TOKENS:-16}"
 THREADS_BATCH="${THREADS_BATCH:-}"
@@ -304,6 +305,15 @@ case "$PRESET" in
         REASONING="${REASONING:-on}"
         REASONING_BUDGET_MESSAGE="${REASONING_BUDGET_MESSAGE:-Stop reasoning now and proceed with the final answer or tool call.}"
         THREADS="${THREADS:-4}"
+        TEMPERATURE="${TEMPERATURE:-0.6}"
+        TOP_P="${TOP_P:-0.95}"
+        TOP_K="${TOP_K:-20}"
+        MIN_P="${MIN_P:-0.0}"
+        PRESENCE_PENALTY="${PRESENCE_PENALTY}"
+        REPEAT_PENALTY="${REPEAT_PENALTY:-1.08}"
+        REPEAT_LAST_N="${REPEAT_LAST_N:-4096}"
+        # Do not replay previous hidden reasoning traces in subsequent agent turns.
+        EXTRA_ARGS+=(--no-reasoning-preserve)
         ;;
     gemma-superpowers)
         MODEL_ALIAS="${MODEL_ALIAS:-gemma4-12b-superpowers-v2.7-q4-k-m}"
@@ -497,6 +507,9 @@ if [[ -n "$PRESENCE_PENALTY" ]]; then
 fi
 if [[ -n "$REPEAT_PENALTY" ]]; then
     COMMON_ARGS+=(--repeat-penalty "$REPEAT_PENALTY")
+fi
+if [[ -n "$REPEAT_LAST_N" ]]; then
+    COMMON_ARGS+=(--repeat-last-n "$REPEAT_LAST_N")
 fi
 COMMON_ARGS+=("${EXTRA_ARGS[@]}")
 if [[ "$PRESET" == "granite42" ]]; then
