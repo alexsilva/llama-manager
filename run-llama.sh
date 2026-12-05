@@ -30,6 +30,7 @@ Presets disponíveis:
   ornith             Ornith 1.5 9B (GGUF local do Ollama)
   qwen3.8            Qwen3.8 27B Q4_K_M (agent/tool preset)
   qwen3.8-iq2s       Qwen3.8 27B IQ2_S (full GPU test)
+  qwen4              Qwen4 35B-A3B UD-IQ2_XXS (2-bit, 11 GB GPU profile)
   inkling2mini       Inkling 2 Mini 26.4B MoE UD-Q2_K_XL (2-bit)
   omnicoder          Tesslate OmniCoder 9B Q4_K_M
   qwen35             Qwen3.5 9B Q4_K_M
@@ -118,6 +119,7 @@ OLLAMA_MODEL=""
 HF_REPO=""
 MODEL_FILE=""
 MMPROJ_FILE=""
+PLE_FILE=""
 MODEL_LABEL=""
 MODEL_ALIAS=""
 USE_MMPROJ=0
@@ -241,6 +243,52 @@ case "$PRESET" in
             --jinja
         )
         ;;
+    qwen4)
+        # Avoid hard-coding CUDA0: let llama.cpp auto-detect a usable backend.
+        # Auto-place the model layers; keep the Engram tensor override on CPU.
+        SOURCE="local"
+        MODEL_FILE="${MODEL_FILE:-/mnt/Models/qwen4-35b-a3b-ud-iq2-xxs/UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf}"
+        PLE_FILE="${PLE_FILE:-/mnt/Models/qwen4-35b-a3b-ud-iq2-xxs/engram/Qwen4-35B-A3B-engram-IQ4_NL.gguf_file}"
+        MODEL_LABEL="Qwen4 35B-A3B UD-IQ2_XXS + Engram IQ4_NL"
+        MODEL_ALIAS="${MODEL_ALIAS:-qwen4-35b-a3b-ud-iq2-xxs}"
+        DEVICE="${QWEN4_DEVICE:-}"
+        GPU_LAYERS="${QWEN4_GPU_LAYERS:-auto}"
+        CTX_SIZE="${CTX_SIZE:-65536}"
+        BATCH_SIZE="${BATCH_SIZE:-512}"
+        UBATCH_SIZE="${UBATCH_SIZE:-128}"
+        THREADS="${THREADS:-8}"
+        THREADS_BATCH="${THREADS_BATCH:-8}"
+        REASONING="${REASONING:-on}"
+        REASONING_EFFORT="${REASONING_EFFORT:-high}"
+        REASONING_BUDGET="${REASONING_BUDGET:-8192}"
+        TEMPERATURE="${TEMPERATURE:-1.0}"
+        TOP_P="${TOP_P:-0.95}"
+        TOP_K="${TOP_K:-20}"
+        MIN_P="${MIN_P:-0.0}"
+        PRESENCE_PENALTY="${PRESENCE_PENALTY:-0.0}"
+        REPEAT_PENALTY="${REPEAT_PENALTY:-1.0}"
+        SERVER_PARALLEL=1
+        USE_MMPROJ=0
+        EXTRA_ARGS+=(
+            --verbosity 4
+            --fit on
+            --fit-target 128
+            --split-mode none
+            --prio 0
+            --cpu-range 0-7
+            --cpu-strict 1
+            --poll 100
+            --cpu-range-batch 0-7
+            --cpu-strict-batch 1
+            --poll-batch 1
+            --chat-template-file "$SCRIPT_DIR/qwen3.8-openai.jinja"
+            --spec-type ngram-mod
+            --reasoning-preserve
+            --context-shift
+            --cache-ram 2048
+            --jinja
+        )
+        ;;
     inkling2mini)
         # 11 GB VRAM profile: Unsloth UD-Q2_K_XL (9.14 GB).
         # Leave VRAM for KV cache/runtime; CPU RAM can absorb layers if needed.
@@ -303,6 +351,8 @@ case "$PRESET" in
         BATCH_SIZE="${BATCH_SIZE:-1024}"
         UBATCH_SIZE="${UBATCH_SIZE:-256}"
         REASONING="${REASONING:-on}"
+        # Gemma 4 can loop indefinitely in its thought block; enforce a hard 6k-token budget.
+        REASONING_BUDGET="${REASONING_BUDGET:-6144}"
         REASONING_BUDGET_MESSAGE="${REASONING_BUDGET_MESSAGE:-Stop reasoning now and proceed with the final answer or tool call.}"
         THREADS="${THREADS:-4}"
         TEMPERATURE="${TEMPERATURE:-0.6}"
@@ -464,13 +514,13 @@ COMMON_ARGS=(
     --poll 0
     --cache-type-k "$CACHE_TYPE_K"
     --cache-type-v "$CACHE_TYPE_V"
-    --device "$DEVICE"
     --batch-size "$BATCH_SIZE"
     --ubatch-size "$UBATCH_SIZE"
     --threads "$THREADS"
     --flash-attn "$FLASH_ATTN"
 )
 
+if [[ -n "$DEVICE" ]]; then COMMON_ARGS+=(--device "$DEVICE"); fi
 if [[ -n "$THREADS_BATCH" ]]; then
     COMMON_ARGS+=(--threads-batch "$THREADS_BATCH")
 fi
@@ -593,7 +643,7 @@ case "$MODE" in
     serve)
         if [[ -z "$PRESET_WAS_SET" ]]; then
             ROUTER_INI="$SCRIPT_DIR/.router-models.ini"
-            PRESETS=(ornith qwen3.8 qwen3.8-iq2s inkling2mini omnicoder qwen35 gemma4 gemma-superpowers granite42 ministral3 astra14 hermes4)
+            PRESETS=(ornith qwen3.8 qwen3.8-iq2s qwen4 inkling2mini omnicoder qwen35 gemma4 gemma-superpowers granite42 ministral3 astra14 hermes4)
             { printf 'version = 1\n[*]\nmodels-max = 1\nmodels-autoload = true\n';
               for p in "${PRESETS[@]}"; do PRESET="$p" "$0" router-config; done; } > "$ROUTER_INI"
             echo "Router preset file: $ROUTER_INI"
@@ -627,6 +677,20 @@ case "$MODE" in
             "$@"
         ;;
     download)
+        if [[ "$PRESET" == "qwen4" ]]; then
+            if ! command -v hf >/dev/null 2>&1; then
+                echo "Erro: instale huggingface_hub para baixar o GGUF (comando hf)." >&2
+                exit 1
+            fi
+            mkdir -p "$(dirname "$MODEL_FILE")" "$(dirname "$PLE_FILE")"
+            hf download unsloth/Qwen4-35B-A3B-GGUF \
+                UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf \
+                UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf \
+                engram/Qwen4-35B-A3B-engram-IQ4_NL.gguf_file \
+                --local-dir /mnt/Models/qwen4-35b-a3b-ud-iq2-xxs
+            echo "Qwen4 GGUF e Engram configurados."
+            exit 0
+        fi
         if [[ "$PRESET" == "inkling2mini" ]]; then
             if ! command -v hf >/dev/null 2>&1; then
                 echo "Erro: instale huggingface_hub para baixar o GGUF Mainline (comando hf)." >&2
