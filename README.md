@@ -1,4 +1,4 @@
-# llama-models
+# llama-manager
 
 Gerenciador local de modelos GGUF executados exclusivamente com **llama.cpp**.
 Os modelos são identificados por repositórios do **Hugging Face** e carregados
@@ -7,7 +7,7 @@ pelo mecanismo nativo `-hf` do llama.cpp.
 ## Estrutura
 
 ```text
-llama-models/
+llama-manager/
 ├── llama-manager.sh    # Única interface de gerenciamento
 ├── lib/                # Implementação dos comandos e funções compartilhadas
 ├── presets/            # Configuração individual de cada modelo
