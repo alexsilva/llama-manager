@@ -1,0 +1,18 @@
+.llama-cpp-src/
+.llama-cuda/
+.tools/
+
+# Arquivos de sistema / editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Logs e temporários
+*.log
+tmp/
+
+
+# Configuração gerada pelo servidor Router
+.router-models.ini
