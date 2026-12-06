@@ -5,7 +5,7 @@
         # The 12.1 GB GGUF exceeds the 11 GB GTX 1080 Ti, so fit GPU layers
         # and context automatically, with the remaining weights on system RAM.
         GPU_LAYERS="${GPU_LAYERS:-auto}"
-        CTX_SIZE="${CTX_SIZE:-8192}"
+        CTX_SIZE="${CTX_SIZE:-32768}"
         HF_REPO="ggml-org/gpt-oss-20b-GGUF:MXFP4"
         MODEL_LABEL="OpenAI GPT-OSS 20B MXFP4"
         BATCH_SIZE="${BATCH_SIZE:-256}"

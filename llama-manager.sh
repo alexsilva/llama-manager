@@ -5,6 +5,13 @@ PRESET="${PRESET:-ornith}"
 MODE="${1:-cli}"
 PORT="${PORT:-8080}"
 HF_HOME="${HF_HOME:-/mnt/Models/.cache/huggingface}"
+# Make the system CA bundle explicit for OpenSSL-backed HTTPS clients.
+if [[ -r /etc/ssl/certs/ca-certificates.crt ]]; then
+    export SSL_CERT_FILE="${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt}"
+fi
+if [[ -d /etc/ssl/certs ]]; then
+    export SSL_CERT_DIR="${SSL_CERT_DIR:-/etc/ssl/certs}"
+fi
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 CUDA_PREFIX="$SCRIPT_DIR/.llama-cuda"
 TOOLS_DIR="$SCRIPT_DIR/.tools"
