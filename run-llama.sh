@@ -352,15 +352,15 @@ case "$PRESET" in
     gemma4)
         MODEL_ALIAS="${MODEL_ALIAS:-gemma4-12b}"
         GPU_LAYERS="${GPU_LAYERS:-99}"
-        CTX_SIZE="${CTX_SIZE:-32768}"
+        CTX_SIZE="${CTX_SIZE:-65536}"
         SOURCE="ollama"
         OLLAMA_MODEL="gemma4:12b"
         MODEL_LABEL="Gemma4 12B"
         BATCH_SIZE="${BATCH_SIZE:-1024}"
-        UBATCH_SIZE="${UBATCH_SIZE:-256}"
+        UBATCH_SIZE="${UBATCH_SIZE:-512}"
         REASONING="${REASONING:-on}"
         # Gemma 4 can loop indefinitely in its thought block; enforce a hard 6k-token budget.
-        REASONING_BUDGET="${REASONING_BUDGET:-6144}"
+        REASONING_BUDGET="${REASONING_BUDGET:-8192}"
         REASONING_BUDGET_MESSAGE="${REASONING_BUDGET_MESSAGE:-Stop reasoning now and proceed with the final answer or tool call.}"
         THREADS="${THREADS:-4}"
         TEMPERATURE="${TEMPERATURE:-0.6}"
@@ -371,7 +371,11 @@ case "$PRESET" in
         REPEAT_PENALTY="${REPEAT_PENALTY:-1.08}"
         REPEAT_LAST_N="${REPEAT_LAST_N:-4096}"
         # Do not replay previous hidden reasoning traces in subsequent agent turns.
-        EXTRA_ARGS+=(--no-reasoning-preserve)
+        EXTRA_ARGS+=(
+            --no-reasoning-preserve 
+            --chat-template-file "$SCRIPT_DIR/gemma4.jinja"
+            --jinja
+        )
         ;;
     gemma-superpowers)
         MODEL_ALIAS="${MODEL_ALIAS:-gemma4-12b-superpowers-v2.7-q4-k-m}"
