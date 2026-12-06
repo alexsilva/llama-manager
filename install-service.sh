@@ -25,7 +25,7 @@ After=default.target
 [Service]
 Type=simple
 WorkingDirectory=$SCRIPT_DIR
-Environment=REASONING_EFFORT=low
+Environment=REASONING_EFFORT=medium
 Environment=HF_HOME=/mnt/Models/.cache/huggingface
 ExecStart=$SCRIPT_DIR/run-llama.sh serve
 Restart=on-failure

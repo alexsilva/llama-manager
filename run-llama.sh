@@ -37,7 +37,7 @@ Presets disponíveis:
   gemma4             Gemma4 12B (GGUF local do Ollama)
   gemma-superpowers  Gemma4 12B Superpowers v2.7 Q4_K_M
   granite42          IBM Granite 4.2 8B Q4_K_M
-  ministral3         Ministral 3 14B Instruct 2512 Q4_K_M
+  gptoss20b          OpenAI GPT-OSS 20B MXFP4 (reasoning + tools)
   astra14            ASTRA 14B Thinking v1 Q4_K_M
   hermes4            Hermes 4 14B Q4_K_M
 LIST
@@ -93,6 +93,8 @@ GPU_LAYERS="${GPU_LAYERS:-}"
 DEVICE="${DEVICE:-CUDA0}"
 CTX_SIZE="${CTX_SIZE:-}"
 SERVER_PARALLEL="${SERVER_PARALLEL:-1}"
+CACHE_TYPE_K_WAS_SET="${CACHE_TYPE_K+x}"
+CACHE_TYPE_V_WAS_SET="${CACHE_TYPE_V+x}"
 CACHE_TYPE_K="${CACHE_TYPE_K:-q4_0}"
 CACHE_TYPE_V="${CACHE_TYPE_V:-q4_0}"
 THREADS="${THREADS:-}"
@@ -400,17 +402,29 @@ case "$PRESET" in
         UBATCH_SIZE="${UBATCH_SIZE:-128}"
         THREADS="${THREADS:-4}"
         ;;
-    ministral3)
-        MODEL_ALIAS="${MODEL_ALIAS:-ministral-3-14b-instruct-2512-q4-k-m}"
-        GPU_LAYERS="${GPU_LAYERS:-99}"
-        CTX_SIZE="${CTX_SIZE:-32768}"
+    gptoss20b)
+        MODEL_ALIAS="${MODEL_ALIAS:-gpt-oss-20b-mxfp4}"
+        # GPT-OSS uses Harmony and ships natively in MXFP4. Keep its embedded
+        # chat template; llama.cpp Jinja handles native tool calls.
+        # The 12.1 GB GGUF exceeds the 11 GB GTX 1080 Ti, so fit GPU layers
+        # and context automatically, with the remaining weights on system RAM.
+        GPU_LAYERS="${GPU_LAYERS:-auto}"
+        CTX_SIZE="${CTX_SIZE:-8192}"
         SOURCE="hf"
-        HF_REPO="mistralai/Ministral-3-14B-Instruct-2512-GGUF:Q4_K_M"
-        MODEL_LABEL="Ministral 3 14B Instruct 2512 Q4_K_M"
-        USE_MMPROJ=1
-        BATCH_SIZE="${BATCH_SIZE:-512}"
-        UBATCH_SIZE="${UBATCH_SIZE:-128}"
+        HF_REPO="ggml-org/gpt-oss-20b-GGUF:MXFP4"
+        MODEL_LABEL="OpenAI GPT-OSS 20B MXFP4"
+        BATCH_SIZE="${BATCH_SIZE:-256}"
+        UBATCH_SIZE="${UBATCH_SIZE:-64}"
         THREADS="${THREADS:-4}"
+        THREADS_BATCH="${THREADS_BATCH:-8}"
+        if [[ -z "$CACHE_TYPE_K_WAS_SET" ]]; then CACHE_TYPE_K="q8_0"; fi
+        if [[ -z "$CACHE_TYPE_V_WAS_SET" ]]; then CACHE_TYPE_V="q8_0"; fi
+        REASONING="${REASONING:-on}"
+        REASONING_EFFORT="${REASONING_EFFORT:-medium}"
+        REASONING_BUDGET="${REASONING_BUDGET:--1}"
+        TEMPERATURE="${TEMPERATURE:-1.0}"
+        TOP_P="${TOP_P:-1.0}"
+        EXTRA_ARGS+=(--fit on --fit-target 512 --jinja)
         ;;
     astra14)
         MODEL_ALIAS="${MODEL_ALIAS:-astra-14b-thinking-v1-q4-k-m}"
@@ -673,7 +687,7 @@ case "$MODE" in
     serve)
         if [[ -z "$PRESET_WAS_SET" ]]; then
             ROUTER_INI="$SCRIPT_DIR/.router-models.ini"
-            PRESETS=(ornith qwen3.8 qwen3.8-iq2s qwen4 inkling2mini omnicoder qwen35 gemma4 gemma-superpowers granite42 ministral3 astra14 hermes4)
+            PRESETS=(ornith qwen3.8 qwen3.8-iq2s qwen4 inkling2mini omnicoder qwen35 gemma4 gemma-superpowers granite42 gptoss20b astra14 hermes4)
             { printf 'version = 1\n[*]\nmodels-max = 1\nmodels-autoload = true\n';
               for p in "${PRESETS[@]}"; do PRESET="$p" "$0" router-config; done; } > "$ROUTER_INI"
             echo "Router preset file: $ROUTER_INI"
