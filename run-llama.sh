@@ -263,7 +263,7 @@ case "$PRESET" in
         THREADS="${THREADS:-8}"
         THREADS_BATCH="${THREADS_BATCH:-8}"
         REASONING="${REASONING:-on}"
-        REASONING_EFFORT="${REASONING_EFFORT:-medium}"
+        REASONING_EFFORT="${REASONING_EFFORT:-low}"
         REASONING_BUDGET="${REASONING_BUDGET:-8192}"
         TEMPERATURE="${TEMPERATURE:-1.0}"
         TOP_P="${TOP_P:-0.95}"
@@ -301,6 +301,10 @@ case "$PRESET" in
         # Official llama.cpp must use Mainline_Support, not the root Unsloth layout.
         SOURCE="local"
         MODEL_FILE="${MODEL_FILE:-$HF_HOME/inkling2mini-mainline/Inkling-2-Mini-UD-Q2_K_XL.gguf}"
+        # Vision projector (mmproj). A SOURCE=local preset must point at the
+        # file itself and pass --mmproj explicitly; unlike SOURCE=ollama it
+        # cannot rely on parsing an Ollama Modelfile to discover the mmproj.
+        MMPROJ_FILE="${MMPROJ_FILE:-$HF_HOME/inkling2mini-mainline/mmproj-BF16.gguf}"
         MODEL_LABEL="Inkling 2 Mini 26.4B MoE UD-Q2_K_XL"
         MODEL_ALIAS="${MODEL_ALIAS:-inkling-2-mini-26.4b-ud-q2-k-xl}"
         BATCH_SIZE="${BATCH_SIZE:-256}"
@@ -308,7 +312,7 @@ case "$PRESET" in
         THREADS="${THREADS:-4}"
         TEST_TOKENS="${TEST_TOKENS:-128}"
         REASONING="${REASONING:-on}"
-        REASONING_EFFORT="${REASONING_EFFORT:-medium}"
+        REASONING_EFFORT="${REASONING_EFFORT:-low}"
         REASONING_BUDGET="${REASONING_BUDGET:-8192}"
         TEMPERATURE="${TEMPERATURE:-0.9}"
         PRESENCE_PENALTY="${PRESENCE_PENALTY:-1.5}"
@@ -316,7 +320,7 @@ case "$PRESET" in
         TOP_P="${TOP_P:-1.0}"
         TOP_K="${TOP_K:-0}"
         MIN_P="${MIN_P:-0.0}"
-        USE_MMPROJ=0
+        USE_MMPROJ=1
         EXTRA_ARGS+=(--jinja --fit on --fit-target 512)
         ;;
     omnicoder)
@@ -704,14 +708,13 @@ case "$MODE" in
                 echo "Erro: instale huggingface_hub para baixar o GGUF (comando hf)." >&2
                 exit 1
             fi
-            mkdir -p "$(dirname "$MODEL_FILE")" "$(dirname "$PLE_FILE")" "$(dirname "$MMPROJ_FILE")"
+            mkdir -p "$(dirname "$MODEL_FILE")" "$(dirname "$PLE_FILE")"
             hf download unsloth/Qwen4-35B-A3B-GGUF \
                 UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf \
                 UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf \
                 engram/Qwen4-35B-A3B-engram-IQ4_NL.gguf_file \
-                mmproj-F16.gguf \
                 --local-dir /mnt/Models/qwen4-35b-a3b-ud-iq2-xxs
-            echo "Qwen4 GGUF, Engram e mmproj-F16 configurados."
+            echo "Qwen4 GGUF e Engram configurados."
             exit 0
         fi
         if [[ "$PRESET" == "inkling2mini" ]]; then
@@ -720,7 +723,7 @@ case "$MODE" in
                 exit 1
             fi
             mkdir -p "$(dirname "$MODEL_FILE")"
-            HF_SNAPSHOT="$(HF_HOME="$HF_HOME" hf download unsloth/Inkling-2-Mini-GGUF --include 'Mainline_Support/Inkling-2-Mini-UD-Q2_K_XL.gguf_file')"
+            HF_SNAPSHOT="$(HF_HOME="$HF_HOME" hf download unsloth/Inkling-2-Mini-GGUF --include 'Mainline_Support/Inkling-2-Mini-UD-Q2_K_XL.gguf_file' 'mmproj-BF16.gguf')"
             HF_MAINLINE_FILE="$HF_SNAPSHOT/Mainline_Support/Inkling-2-Mini-UD-Q2_K_XL.gguf_file"
             if [[ ! -r "$HF_MAINLINE_FILE" ]]; then
                 echo "Erro: arquivo Mainline não foi baixado: $HF_MAINLINE_FILE" >&2
@@ -728,6 +731,13 @@ case "$MODE" in
             fi
             ln -sfn "$HF_MAINLINE_FILE" "$MODEL_FILE"
             echo "GGUF Mainline configurado: $MODEL_FILE"
+            HF_MMPROJ_FILE="$HF_SNAPSHOT/mmproj-BF16.gguf"
+            if [[ -r "$HF_MMPROJ_FILE" ]]; then
+                ln -sfn "$HF_MMPROJ_FILE" "$MMPROJ_FILE"
+                echo "Projetor de visão configurado: $MMPROJ_FILE"
+            else
+                echo "Aviso: mmproj-BF16.gguf não baixado; visão desativada." >&2
+            fi
             exit 0
         fi
         if [[ "$SOURCE" == "local" ]]; then
