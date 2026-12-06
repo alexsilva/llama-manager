@@ -249,6 +249,10 @@ case "$PRESET" in
         SOURCE="local"
         MODEL_FILE="${MODEL_FILE:-/mnt/Models/qwen4-35b-a3b-ud-iq2-xxs/UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf}"
         PLE_FILE="${PLE_FILE:-/mnt/Models/qwen4-35b-a3b-ud-iq2-xxs/engram/Qwen4-35B-A3B-engram-IQ4_NL.gguf_file}"
+        # Vision projector (mmproj). A SOURCE=local preset must point at the
+        # file itself and pass --mmproj explicitly; unlike SOURCE=ollama it
+        # cannot rely on parsing an Ollama Modelfile to discover the mmproj.
+        MMPROJ_FILE="${MMPROJ_FILE:-/mnt/Models/qwen4-35b-a3b-ud-iq2-xxs/mmproj-F16.gguf}"
         MODEL_LABEL="Qwen4 35B-A3B UD-IQ2_XXS + Engram IQ4_NL"
         MODEL_ALIAS="${MODEL_ALIAS:-qwen4-35b-a3b-ud-iq2-xxs}"
         DEVICE="${QWEN4_DEVICE:-}"
@@ -268,7 +272,7 @@ case "$PRESET" in
         PRESENCE_PENALTY="${PRESENCE_PENALTY:-0.0}"
         REPEAT_PENALTY="${REPEAT_PENALTY:-1.0}"
         SERVER_PARALLEL=1
-        USE_MMPROJ=0
+        USE_MMPROJ=1
         EXTRA_ARGS+=(
             --verbosity 4
             --fit on
@@ -495,7 +499,22 @@ case "$SOURCE" in
                 exit 1
             fi
             MODEL_ARGS=(-m "$MODEL_FILE")
-            if [[ "$USE_MMPROJ" != "1" ]]; then
+            if [[ "$USE_MMPROJ" == "1" ]]; then
+                # A SOURCE=local preset cannot rely on auto-detection next to
+                # the GGUF; pass the projector file explicitly, as the
+                # SOURCE=ollama path does.
+                if [[ -z "$MMPROJ_FILE" ]]; then
+                    echo "Erro: USE_MMPROJ=1 mas MMPROJ_FILE não definido para '$PRESET'." >&2
+                    echo "Execute '$0 download' ou defina MMPROJ_FILE antes do serve." >&2
+                    exit 1
+                fi
+                if [[ ! -r "$MMPROJ_FILE" ]]; then
+                    echo "Erro: projetor multimodal de '$PRESET' não encontrado: $MMPROJ_FILE" >&2
+                    echo "Execute '$0 download' para baixá-lo." >&2
+                    exit 1
+                fi
+                MODEL_ARGS+=(--mmproj "$MMPROJ_FILE")
+            else
                 MODEL_ARGS+=(--no-mmproj)
             fi
         fi
@@ -614,7 +633,10 @@ print_config() {
             echo "GGUF         : $MODEL_FILE"
             if [[ "$USE_MMPROJ" == "1" && -n "$MMPROJ_FILE" ]]; then echo "MMProj       : $MMPROJ_FILE"; fi
             ;;
-        local) echo "GGUF         : $MODEL_FILE" ;;
+        local)
+            echo "GGUF         : $MODEL_FILE"
+            if [[ "$USE_MMPROJ" == "1" && -n "$MMPROJ_FILE" ]]; then echo "MMProj       : $MMPROJ_FILE"; fi
+            ;;
     esac
     echo "Context      : $CTX_SIZE"
     echo "GPU layers   : $GPU_LAYERS"
@@ -682,13 +704,14 @@ case "$MODE" in
                 echo "Erro: instale huggingface_hub para baixar o GGUF (comando hf)." >&2
                 exit 1
             fi
-            mkdir -p "$(dirname "$MODEL_FILE")" "$(dirname "$PLE_FILE")"
+            mkdir -p "$(dirname "$MODEL_FILE")" "$(dirname "$PLE_FILE")" "$(dirname "$MMPROJ_FILE")"
             hf download unsloth/Qwen4-35B-A3B-GGUF \
                 UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf \
                 UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf \
                 engram/Qwen4-35B-A3B-engram-IQ4_NL.gguf_file \
+                mmproj-F16.gguf \
                 --local-dir /mnt/Models/qwen4-35b-a3b-ud-iq2-xxs
-            echo "Qwen4 GGUF e Engram configurados."
+            echo "Qwen4 GGUF, Engram e mmproj-F16 configurados."
             exit 0
         fi
         if [[ "$PRESET" == "inkling2mini" ]]; then
