@@ -3,7 +3,8 @@
         # Leave VRAM for KV cache/runtime; CPU RAM can absorb layers if needed.
         GPU_LAYERS="${GPU_LAYERS:-auto}"
         CTX_SIZE="${CTX_SIZE:-65536}"
-        HF_REPO="unsloth/Inkling-2-Mini-GGUF:UD-Q2_K_XL"
+        HF_REPO="unsloth/Inkling-2-Mini-GGUF"
+        HF_FILE="Mainline_Support/Inkling-2-Mini-UD-Q2_K_XL.gguf_file"
         MODEL_LABEL="Inkling 2 Mini 26.4B MoE UD-Q2_K_XL"
         MODEL_ALIAS="${MODEL_ALIAS:-inkling-2-mini-26.4b-ud-q2-k-xl}"
         BATCH_SIZE="${BATCH_SIZE:-256}"

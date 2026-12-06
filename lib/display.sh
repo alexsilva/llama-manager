@@ -4,6 +4,7 @@ print_config() {
     echo "Preset       : $PRESET"
     echo "Model        : $MODEL_LABEL"
     echo "HF repo      : $HF_REPO"
+    if [[ -n "${HF_FILE:-}" ]]; then echo "HF file      : $HF_FILE"; fi
     echo "Context      : $CTX_SIZE"
     echo "GPU layers   : $GPU_LAYERS"
     echo "KV cache     : $CACHE_TYPE_K/$CACHE_TYPE_V"
