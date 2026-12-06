@@ -21,6 +21,6 @@
         # Do not replay previous hidden reasoning traces in subsequent agent turns.
         EXTRA_ARGS+=(
             --no-reasoning-preserve 
-            --chat-template-file "$SCRIPT_DIR/gemma4.jinja"
+            --chat-template-file "$SCRIPT_DIR/templates/gemma4.jinja"
             --jinja
         )

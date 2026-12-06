@@ -8,4 +8,4 @@
         UBATCH_SIZE="${UBATCH_SIZE:-128}"
         THREADS="${THREADS:-4}"
         # Reuse the validated Qwen-compatible template to allow system messages in client history.
-        EXTRA_ARGS+=(--chat-template-file "$SCRIPT_DIR/qwen3.8-openai.jinja" --jinja)
+        EXTRA_ARGS+=(--chat-template-file "$SCRIPT_DIR/templates/qwen3.5.jinja" --jinja)

@@ -6,8 +6,8 @@ SERVICE_NAME="llama-router.service"
 SERVICE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 SERVICE_FILE="$SERVICE_DIR/$SERVICE_NAME"
 
-if [[ ! -x "$SCRIPT_DIR/run-llama.sh" ]]; then
-    echo "Erro: run-llama.sh não encontrado ou sem permissão de execução em $SCRIPT_DIR" >&2
+if [[ ! -x "$SCRIPT_DIR/llama-manager.sh" ]]; then
+    echo "Erro: llama-manager.sh não encontrado ou sem permissão de execução em $SCRIPT_DIR" >&2
     exit 1
 fi
 
@@ -27,7 +27,7 @@ Type=simple
 WorkingDirectory=$SCRIPT_DIR
 Environment=REASONING_EFFORT=medium
 Environment=HF_HOME=/mnt/Models/.cache/huggingface
-ExecStart=$SCRIPT_DIR/run-llama.sh serve
+ExecStart=$SCRIPT_DIR/llama-manager.sh serve
 Restart=on-failure
 RestartSec=5
 KillSignal=SIGINT

@@ -8,4 +8,4 @@
         UBATCH_SIZE="${UBATCH_SIZE:-128}"
         THREADS="${THREADS:-4}"
         # Use the validated OpenAI-compatible Qwen template; the embedded template rejects late system messages.
-        EXTRA_ARGS+=(--chat-template-file "$SCRIPT_DIR/qwen3.8-openai.jinja" --jinja)
+        EXTRA_ARGS+=(--chat-template-file "$SCRIPT_DIR/templates/omnicoder.jinja" --jinja)

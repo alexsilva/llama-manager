@@ -35,7 +35,7 @@
             --cpu-range-batch 0-7
             --cpu-strict-batch 1
             --poll-batch 1
-            --chat-template-file "$SCRIPT_DIR/qwen3.8-openai.jinja"
+            --chat-template-file "$SCRIPT_DIR/templates/qwen3.8.jinja"
             --spec-type ngram-mod
             --reasoning-preserve
             --context-shift
