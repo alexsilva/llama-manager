@@ -5,6 +5,20 @@ LLAMA_CPP_BRANCH="${LLAMA_CPP_BRANCH:-master}"
 
 ensure_llama_repository() {
     if [[ -d "$LLAMA_CPP_SRC/.git" ]]; then
+        if [[ -f "$LLAMA_CPP_SRC/CMakeLists.txt" ]]; then
+            return 0
+        fi
+        # Recover an interrupted/empty clone instead of treating its .git
+        # directory as a complete source checkout.
+        local entries
+        entries="$(find "$LLAMA_CPP_SRC" -mindepth 1 -maxdepth 1 ! -name .git -print -quit 2>/dev/null)"
+        if [[ -n "$entries" ]]; then
+            echo "Erro: $LLAMA_CPP_SRC contém metadados Git, mas não contém o código-fonte do llama.cpp." >&2
+            return 1
+        fi
+        echo "Recuperando checkout incompleto do llama.cpp..."
+        git -C "$LLAMA_CPP_SRC" fetch --depth 1 origin "$LLAMA_CPP_BRANCH"
+        git -C "$LLAMA_CPP_SRC" checkout -B "$LLAMA_CPP_BRANCH" FETCH_HEAD
         return 0
     fi
     if [[ -e "$LLAMA_CPP_SRC" && -n "$(find "$LLAMA_CPP_SRC" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
